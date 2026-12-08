@@ -5,7 +5,7 @@ pub const WaveShape = enum { sine, square, triangle, sawtooth };
 // TODO Everything works fine but the phase is innacurate causing slight drift.
 // Also consider adding pulse as a wave type.
 
-pub fn Oscillator(comptime block_size: usize, comptime sample_rate: usize, comptime Sample: type) type {
+pub fn Oscillator(comptime Sample: type, comptime sample_rate: usize, comptime block_size: usize) type {
     const min: Sample = if (Sample == f32) -1.0 else std.math.minInt(Sample);
     const max: Sample = if (Sample == f32) 1.0 else std.math.maxInt(Sample);
 
@@ -113,15 +113,6 @@ pub fn Oscillator(comptime block_size: usize, comptime sample_rate: usize, compt
                 },
             }
         }
-    };
-}
-
-inline fn u32ToSample(comptime Sample: type, value: u32) Sample {
-    return switch (Sample) {
-        i16 => {},
-        i24 => {},
-        i32 => value,
-        f32 => {},
     };
 }
 

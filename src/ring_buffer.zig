@@ -5,7 +5,7 @@ pub const RingBufferError = error{
     BufferEmpty,
 };
 
-pub fn RingBuffer(T: type, capacity: usize) type {
+pub fn RingBuffer(comptime T: type, capacity: usize) type {
     return struct {
         buffer: [capacity]T,
         head: usize = 0,

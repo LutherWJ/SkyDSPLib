@@ -4,19 +4,36 @@ pub fn build(b: *std.Build) void {
     const target = b.standardTargetOptions(.{});
     const optimize = b.standardOptimizeOption(.{});
 
-    const mod = b.addModule("SkyZigAudioLib", .{
+    const mod = b.addModule("skydsp", .{
         .root_source_file = b.path("src/root.zig"),
         .target = target,
+        .optimize = optimize,
     });
 
+    const sample_rate = b.option(usize, "sample_rate", "Audio sample rate in Hz") orelse 48000;
+    const block_size = b.option(usize, "block_size", "Power-of-two buffer block size") orelse 256;
+    const output_channels = b.option(usize, "channels", "Output channel count") orelse 2;
+    const sample_format = b.option(
+        enum { i16, i24, i32, f32 },
+        "sample_format",
+        "Sample representation (i16, i24, i32, f32)",
+    ) orelse .f32;
+
+    const options = b.addOptions();
+    options.addOption(usize, "sample_rate", sample_rate);
+    options.addOption(usize, "block_size", block_size);
+    options.addOption(usize, "output_channels", output_channels);
+    options.addOption(@TypeOf(sample_format), "sample_format", sample_format);
+    mod.addOptions("build_options", options);
+
     const exe = b.addExecutable(.{
-        .name = "SkyZigAudioLib",
+        .name = "skydspcli",
         .root_module = b.createModule(.{
-            .root_source_file = b.path("src/main.zig"),
+            .root_source_file = b.path("cli/main.zig"),
             .target = target,
             .optimize = optimize,
             .imports = &.{
-                .{ .name = "SkyZigAudioLib", .module = mod },
+                .{ .name = "skydsp", .module = mod },
             },
         }),
     });
@@ -35,32 +52,4 @@ pub fn build(b: *std.Build) void {
     run_cmd.step.dependOn(b.getInstallStep());
 
     run_cmd.addPassthruArgs();
-
-    const mod_tests = b.addTest(.{
-        .root_module = mod,
-    });
-
-    const run_mod_tests = b.addRunArtifact(mod_tests);
-
-    const exe_tests = b.addTest(.{
-        .root_module = exe.root_module,
-    });
-
-    const run_exe_tests = b.addRunArtifact(exe_tests);
-
-    const test_step = b.step("test", "Run tests");
-    test_step.dependOn(&run_mod_tests.step);
-    test_step.dependOn(&run_exe_tests.step);
-
-    // Just like flags, top level steps are also listed in the `--help` menu.
-    //
-    // The Zig build system is entirely implemented in userland, which means
-    // that it cannot hook into private compiler APIs. All compilation work
-    // orchestrated by the build system will result in other Zig compiler
-    // subcommands being invoked with the right flags defined. You can observe
-    // these invocations when one fails (or you pass a flag to increase
-    // verbosity) to validate assumptions and diagnose problems.
-    //
-    // Lastly, the Zig build system is relatively simple and self-contained,
-    // and reading its source code will allow you to master it.
 }

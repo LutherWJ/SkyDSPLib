@@ -20,15 +20,15 @@ zig build
 ## Options syntax
 
 - --wave <wave_shape>:<frequency_hz>
-Expects the user to provide a wave shape and a frequency separated by a colon.
-Valid wave shapes include: sine, square, triangle, sawtooth.
-Frequency is provided in hz.
+    - Expects the user to provide a wave shape and a frequency separated by a colon.
+    - Valid wave shapes include: sine, square, triangle, sawtooth.
+    - Frequency is provided in hz.
 
 - --length <milliseconds>
-Specifies how long the .wav file will be in milliseconds.
-This argument is not required and will default to 10 seconds if omitted.
+    - Specifies how long the .wav file will be in milliseconds.
+    - This argument is not required and will default to 10 seconds if omitted.
 
 - --out <file_name>
-Specifies the name of the output file.
-The file is created relative to the directory the executable is ran from.
-This argument is not required and will default to "output.wav" if omitted.
+    - Specifies the name of the output file.
+    - The file is created relative to the directory the executable is ran from.
+    - This argument is not required and will default to "output.wav" if omitted.

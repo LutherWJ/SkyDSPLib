@@ -24,6 +24,7 @@ pub const DspConfig = struct {
 
 const c: DspConfig = .{};
 
+pub const WaveShape = OscillatorMod.WaveShape;
 pub const RingBuffer = RingBufferMod.RingBuffer;
 pub const Mixer = MixerMod.Mixer(c.Sample, c.block_size);
 pub const Oscillator = OscillatorMod.Oscillator(c.Sample, c.sample_rate, c.block_size);

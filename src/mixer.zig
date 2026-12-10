@@ -44,7 +44,7 @@ pub fn Mixer(
                             const sum = scaled1 + scaled2;
 
                             const clamped = std.math.clamp(sum, min_vec, max_vec);
-                            out[ch][i..][0..scaled_vec_len].* = @intCast(clamped);
+                            out[ch][i..][0..scaled_vec_len].* = @as(@Vector(scaled_vec_len, Sample), @intCast(clamped));
                         }
 
                         // Scalar Remainder

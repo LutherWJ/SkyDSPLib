@@ -24,8 +24,8 @@ zig build
     - Valid wave shapes include: sine, square, triangle, sawtooth.
     - Frequency is provided in hz.
 
-- --length <milliseconds>
-    - Specifies how long the .wav file will be in milliseconds.
+- --length <seconds>
+    - Specifies how long the .wav file will be in seconds.
     - This argument is not required and will default to 10 seconds if omitted.
 
 - --out <file_name>

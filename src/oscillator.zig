@@ -3,7 +3,8 @@ const std = @import("std");
 pub const WaveShape = enum { sine, square, triangle, sawtooth };
 
 // TODO Everything works fine but the phase is innacurate causing slight drift.
-// Also consider adding pulse as a wave type.
+// consider adding pulse as a wave type.
+// Lacks SIMD
 
 pub fn Oscillator(comptime Sample: type, comptime sample_rate: usize, comptime block_size: usize) type {
     const min: Sample = if (Sample == f32) -1.0 else std.math.minInt(Sample);
@@ -39,14 +40,14 @@ pub fn Oscillator(comptime Sample: type, comptime sample_rate: usize, comptime b
     };
 
     return struct {
-        _phase: u32 = 0,
-        _phase_inc: u32 = 0,
+        phase: u32 = 0,
+        phase_inc: u32 = 0,
         wave_shape: WaveShape = .sine,
 
         pub fn setWaveDefinition(self: *@This(), shape: WaveShape, frequency: u32) void {
             self.wave_shape = shape;
             const numerator: u64 = (@as(u64, frequency) << 32) + (sample_rate / 2);
-            self._phase_inc = @intCast(numerator / sample_rate);
+            self.phase_inc = @intCast(numerator / sample_rate);
         }
 
         pub fn fillSamples(self: *@This(), out: []Sample) void {
@@ -54,22 +55,22 @@ pub fn Oscillator(comptime Sample: type, comptime sample_rate: usize, comptime b
             switch (self.wave_shape) {
                 .sine => {
                     while (i < block_size) : (i += 1) {
-                        const idx = self._phase >> frac_bits;
+                        const idx = self.phase >> frac_bits;
                         out[i] = sine_lut[idx];
-                        self._phase +%= self._phase_inc;
+                        self.phase +%= self.phase_inc;
                     }
                 },
                 .square => {
                     while (i < block_size) : (i += 1) {
-                        out[i] = if (self._phase < threshold) min else max;
-                        self._phase +%= self._phase_inc;
+                        out[i] = if (self.phase < threshold) min else max;
+                        self.phase +%= self.phase_inc;
                     }
                 },
                 .triangle => {
                     while (i < block_size) : (i += 1) {
                         switch (@typeInfo(Sample)) {
                             .float => {
-                                const phase64: f64 = @floatFromInt(self._phase);
+                                const phase64: f64 = @floatFromInt(self.phase);
                                 const min64: f64 = @floatCast(min);
                                 const max64: f64 = @floatCast(max);
                                 const result64: f64 = min64 + ((phase64 * (max64 - min64)) / threshold);
@@ -77,7 +78,7 @@ pub fn Oscillator(comptime Sample: type, comptime sample_rate: usize, comptime b
                                 out[i] = clamped;
                             },
                             .int => {
-                                const phase64: i64 = @intCast(self._phase);
+                                const phase64: i64 = @intCast(self.phase);
                                 const min64: i64 = @intCast(min);
                                 const max64: i64 = @intCast(max);
                                 const result64: i64 = min64 + @divTrunc((phase64 * (max64 - min64)), threshold);
@@ -86,14 +87,14 @@ pub fn Oscillator(comptime Sample: type, comptime sample_rate: usize, comptime b
                             },
                             else => unreachable,
                         }
-                        self._phase +%= self._phase_inc;
+                        self.phase +%= self.phase_inc;
                     }
                 },
                 .sawtooth => {
                     while (i < block_size) : (i += 1) {
                         out[i] = if (i > threshold) min else switch (@typeInfo(Sample)) {
                             .float => blk: {
-                                const phase64: f64 = @floatFromInt(self._phase);
+                                const phase64: f64 = @floatFromInt(self.phase);
                                 const min64: f64 = @floatCast(min);
                                 const max64: f64 = @floatCast(max);
                                 const result64: f64 = min64 + ((phase64 * (max64 - min64)) / threshold);
@@ -101,7 +102,7 @@ pub fn Oscillator(comptime Sample: type, comptime sample_rate: usize, comptime b
                                 break :blk clamped;
                             },
                             .int => blk: {
-                                const phase64: i64 = @intCast(self._phase);
+                                const phase64: i64 = @intCast(self.phase);
                                 const min64: i64 = @intCast(min);
                                 const max64: i64 = @intCast(max);
                                 const result64: i64 = min64 + @divTrunc((phase64 * (max64 - min64)), threshold);
@@ -110,7 +111,7 @@ pub fn Oscillator(comptime Sample: type, comptime sample_rate: usize, comptime b
                             },
                             else => unreachable,
                         };
-                        self._phase +%= self._phase_inc;
+                        self.phase +%= self.phase_inc;
                     }
                 },
             }
@@ -131,6 +132,6 @@ test "Print Oscillation" {
     o.fillSamples(.triangle, &buf);
     for (0..block_size) |i| {
         std.debug.print("{d}: {d}\n", .{ i, buf[i] });
-        phase_sim +%= o._phase_inc;
+        phase_sim +%= o.phase_inc;
     }
 }

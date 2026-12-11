@@ -9,39 +9,29 @@ const ParsingErrors = error{
     InvalidWaveSyntax,
 };
 
-const Node = std.SinglyLinkedList.Node;
-
-pub const OscillatorNode = struct {
-    oscillator: Oscillator = .{},
-    node: Node = .{},
-};
-
 pub const Arguments = struct {
     allocator: std.mem.Allocator,
-    oscillators: std.SinglyLinkedList,
-    file_length_ms: usize = 10000,
+    oscillators: std.ArrayList(Oscillator),
+    file_length: usize = 10,
     output_file: []const u8 = "output.wav",
 
     pub fn addWave(self: *@This(), shape: WaveShape, frequency: u32) !void {
-        const oNode = try self.allocator.create(OscillatorNode);
-        oNode.oscillator.setWaveDefinition(shape, frequency);
-        self.oscillators.prepend(&oNode.node);
+        var oscillator: Oscillator = .{};
+        oscillator.setWaveDefinition(shape, frequency);
+        try self.oscillators.append(self.allocator, oscillator);
     }
 
     pub fn init(allocator: std.mem.Allocator) !*Arguments {
         const self = try allocator.create(Arguments);
         self.allocator = allocator;
-        self.oscillators = .{};
+        self.oscillators = .empty;
+        self.output_file = "output.wav";
+        self.file_length = 10;
         return self;
     }
 
     pub fn deinit(self: *@This()) void {
-        var it: ?*Node = self.oscillators.first;
-        while (it) |node| {
-            const oNode: *OscillatorNode = @fieldParentPtr("node", node);
-            it = node.next;
-            self.allocator.destroy(oNode);
-        }
+        self.oscillators.deinit(self.allocator);
         self.allocator.destroy(self);
     }
 };
@@ -52,6 +42,7 @@ pub fn parse_args(init: std.process.Init, allocator: std.mem.Allocator) !*Argume
 
     _ = iterator.skip(); // skip executable name
     const arguments: *Arguments = try .init(allocator);
+    errdefer arguments.deinit();
 
     while (iterator.next()) |arg| {
         if (std.mem.eql(u8, arg, "--wave")) {
@@ -60,8 +51,8 @@ pub fn parse_args(init: std.process.Init, allocator: std.mem.Allocator) !*Argume
         } else if (std.mem.eql(u8, arg, "--out")) {
             arguments.output_file = iterator.next() orelse return ParsingErrors.MissingArgument;
         } else if (std.mem.eql(u8, arg, "--length")) {
-            const length_ms = iterator.next() orelse return ParsingErrors.MissingArgument;
-            arguments.file_length_ms = std.fmt.parseInt(u32, length_ms, 10) catch return ParsingErrors.InvalidArgument;
+            const length = iterator.next() orelse return ParsingErrors.MissingArgument;
+            arguments.file_length = std.fmt.parseInt(u32, length, 10) catch return ParsingErrors.InvalidArgument;
         } else {
             std.debug.print("INVALID INPUT: {s} is not a valid argument\n", .{arg});
             return ParsingErrors.InvalidArgument;
@@ -75,9 +66,9 @@ pub fn print_help(io: std.Io) void {
     const string = "skydspcli version 0.0.1\n" ++
         "usage: skydspcli [options]\n" ++
         "Options:\n" ++
-        "--wave <wave shape>:<frequency>\n" ++
-        "--length <time in miliseconds>\n" ++
-        "--out <filepath>\n";
+        "--wave <wave_shape>:<frequency>\n" ++
+        "--length <time_in_seconds>\n" ++
+        "--out <file_name>\n";
     std.Io.File.stdout().writeStreamingAll(io, string) catch {};
 }
 
@@ -106,3 +97,4 @@ fn parse_wave(wave_string: []const u8, arguments: *Arguments) !void {
 
     try arguments.addWave(shape, frequency);
 }
+

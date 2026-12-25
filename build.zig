@@ -12,13 +12,15 @@ pub fn build(b: *std.Build) void {
 
     const sample_rate = b.option(usize, "sample_rate", "Audio sample rate in Hz") orelse 48000;
     const block_size = b.option(usize, "block_size", "Power-of-two buffer block size") orelse 256;
-    const output_channels = b.option(u16, "output_channels", "Number of output audio channels") orelse 1;
+    const output_channels = b.option(u8, "output_channels", "Number of output audio channels") orelse 1;
+    const channel_format = b.option(enum { interleaved, planar }, "channel_format", "Memory layout of channels (interleaved or planar)") orelse .interleaved;
     const sample_format = b.option(enum { i16, i24, i32, f32 }, "sample_format", "Sample representation (i16, i24, i32, f32)") orelse .f32;
 
     const options = b.addOptions();
     options.addOption(usize, "sample_rate", sample_rate);
     options.addOption(usize, "block_size", block_size);
-    options.addOption(usize, "output_channels", output_channels);
+    options.addOption(u8, "output_channels", output_channels);
+    options.addOption(@TypeOf(channel_format), "channel_format", channel_format);
     options.addOption(@TypeOf(sample_format), "sample_format", sample_format);
     mod.addOptions("build_options", options);
 

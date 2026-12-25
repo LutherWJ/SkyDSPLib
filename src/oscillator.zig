@@ -1,4 +1,6 @@
 const std = @import("std");
+const DspConfig = @import("config.zig").DspConfig;
+const AudioBuffer = @import("audio_buffer.zig").AudioBuffer;
 
 pub const WaveShape = enum { sine, square, triangle, sawtooth };
 
@@ -6,7 +8,11 @@ pub const WaveShape = enum { sine, square, triangle, sawtooth };
 // consider adding pulse as a wave type.
 // Lacks SIMD
 
-pub fn Oscillator(comptime Sample: type, comptime sample_rate: usize, comptime block_size: usize) type {
+pub fn Oscillator(comptime c: DspConfig) type {
+    const Sample = c.Sample;
+    const sample_rate = c.sample_rate;
+    const block_size = c.block_size;
+
     const min: Sample = if (Sample == f32) -1.0 else std.math.minInt(Sample);
     const max: Sample = if (Sample == f32) 1.0 else std.math.maxInt(Sample);
 
@@ -40,6 +46,13 @@ pub fn Oscillator(comptime Sample: type, comptime sample_rate: usize, comptime b
     };
 
     return struct {
+        pub const MonoBuffer = AudioBuffer(.{
+            .Sample = Sample,
+            .block_size = block_size,
+            .num_channels = 1,
+            .channel_format = c.channel_format,
+        });
+
         phase: u32 = 0,
         phase_inc: u32 = 0,
         wave_shape: WaveShape = .sine,
@@ -50,19 +63,19 @@ pub fn Oscillator(comptime Sample: type, comptime sample_rate: usize, comptime b
             self.phase_inc = @intCast(numerator / sample_rate);
         }
 
-        pub fn fillSamples(self: *@This(), out: []Sample) void {
+        pub fn fillSamples(self: *@This(), out: *MonoBuffer) void {
             var i: usize = 0;
             switch (self.wave_shape) {
                 .sine => {
                     while (i < block_size) : (i += 1) {
                         const idx = self.phase >> frac_bits;
-                        out[i] = sine_lut[idx];
+                        out.buffer[i] = sine_lut[idx];
                         self.phase +%= self.phase_inc;
                     }
                 },
                 .square => {
                     while (i < block_size) : (i += 1) {
-                        out[i] = if (self.phase < threshold) min else max;
+                        out.buffer[i] = if (self.phase < threshold) min else max;
                         self.phase +%= self.phase_inc;
                     }
                 },
@@ -75,7 +88,7 @@ pub fn Oscillator(comptime Sample: type, comptime sample_rate: usize, comptime b
                                 const max64: f64 = @floatCast(max);
                                 const result64: f64 = min64 + ((phase64 * (max64 - min64)) / threshold);
                                 const clamped: Sample = @floatCast(std.math.clamp(result64, min, max));
-                                out[i] = clamped;
+                                out.buffer[i] = clamped;
                             },
                             .int => {
                                 const phase64: i64 = @intCast(self.phase);
@@ -83,7 +96,7 @@ pub fn Oscillator(comptime Sample: type, comptime sample_rate: usize, comptime b
                                 const max64: i64 = @intCast(max);
                                 const result64: i64 = min64 + @divTrunc((phase64 * (max64 - min64)), threshold);
                                 const clamped: Sample = @intCast(std.math.clamp(result64, min, max));
-                                out[i] = clamped;
+                                out.buffer[i] = clamped;
                             },
                             else => unreachable,
                         }
@@ -92,7 +105,7 @@ pub fn Oscillator(comptime Sample: type, comptime sample_rate: usize, comptime b
                 },
                 .sawtooth => {
                     while (i < block_size) : (i += 1) {
-                        out[i] = if (i > threshold) min else switch (@typeInfo(Sample)) {
+                        out.buffer[i] = if (i > threshold) min else switch (@typeInfo(Sample)) {
                             .float => blk: {
                                 const phase64: f64 = @floatFromInt(self.phase);
                                 const min64: f64 = @floatCast(min);
@@ -119,19 +132,19 @@ pub fn Oscillator(comptime Sample: type, comptime sample_rate: usize, comptime b
     };
 }
 
-test "Print Oscillation" {
-    const sample_rate = 48_000;
-    const freq = 1200;
-    const block_size = 64;
-    const Sample = f32;
-    var phase_sim: u32 = 0;
-
-    var o: Oscillator(block_size, sample_rate, Sample) = .{};
-    o.setFrequency(freq);
-    var buf: [block_size]Sample = undefined;
-    o.fillSamples(.triangle, &buf);
-    for (0..block_size) |i| {
-        std.debug.print("{d}: {d}\n", .{ i, buf[i] });
-        phase_sim +%= o.phase_inc;
-    }
+test "Oscillator fills MonoBuffer" {
+    const test_cfg: DspConfig = .{
+        .Sample = f32,
+        .sample_rate = 48_000,
+        .block_size = 64,
+        .output_channels = 1,
+        .channel_format = .interleaved,
+    };
+    const Osc = Oscillator(test_cfg);
+    var o: Osc = .{};
+    o.setWaveDefinition(.triangle, 1200);
+    var buf: Osc.MonoBuffer = .{};
+    o.fillSamples(&buf);
+    try std.testing.expectEqual(@as(u8, 1), buf.num_channels);
+    try std.testing.expectEqual(@as(usize, 64), buf.block_size);
 }

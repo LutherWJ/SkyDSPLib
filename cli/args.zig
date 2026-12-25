@@ -67,8 +67,10 @@ pub fn print_help(io: std.Io) void {
         "usage: skydspcli [options]\n" ++
         "Options:\n" ++
         "--wave <wave_shape>:<frequency>\n" ++
-        "--length <time_in_seconds>\n" ++
-        "--out <file_name>\n";
+        "--length <time_in_seconds> (default: 10)\n" ++
+        "--out <file_name> (default: output.wav)\n" ++
+        "see README.md for more details";
+
     std.Io.File.stdout().writeStreamingAll(io, string) catch {};
 }
 
@@ -97,4 +99,3 @@ fn parse_wave(wave_string: []const u8, arguments: *Arguments) !void {
 
     try arguments.addWave(shape, frequency);
 }
-

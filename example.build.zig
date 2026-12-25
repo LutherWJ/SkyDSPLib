@@ -9,7 +9,7 @@ pub fn build(b: *std.Build) void {
         .optimize = optimize,
         .sample_rate = @as(usize, 44100),
         .block_size = @as(usize, 512),
-        .output_channels = @as(u16, 2),
+        .output_channels = @as(u8, 2),
         .sample_format = .f32,
     });
 

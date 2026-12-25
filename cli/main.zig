@@ -6,6 +6,8 @@ const WavFile = WavMod.WavFile;
 const Oscillator = skydsp.Oscillator;
 const Mixer = skydsp.Mixer;
 const c = skydsp.config;
+const MonoBuffer = skydsp.AudioBuffer(.{ .num_channels = 1 });
+const OutputBuffer = skydsp.AudioBuffer(.{});
 const parse_args = ArgsMod.parse_args;
 const Arguments = ArgsMod.Arguments;
 const print_help = ArgsMod.print_help;
@@ -20,8 +22,9 @@ pub fn main(init: std.process.Init) !void {
     defer arguments.deinit();
 
     const num_waves = arguments.oscillators.items.len;
-    const wave_buffers: []c.Sample = try allocator.alloc(c.Sample, c.block_size * num_waves);
+    const wave_buffers = try allocator.alloc(MonoBuffer, num_waves);
     defer allocator.free(wave_buffers);
+    @memset(wave_buffers, .{});
 
     std.debug.assert(c.sample_rate == 48000);
     std.debug.print("File length in seconds: {d}\n", .{arguments.file_length});
@@ -33,36 +36,49 @@ pub fn main(init: std.process.Init) !void {
     defer wav_file.close();
 
     var i: usize = 0;
-    var out_buffer: [c.output_channels][c.block_size]c.Sample = @splat(@splat(0));
+    var out_buffer: OutputBuffer = .{};
     while (i < required_samples) : (i += c.block_size) {
+        out_buffer = .{};
         fillWaveBuffers(wave_buffers, arguments.oscillators);
-        try mixWaves(wave_buffers, &out_buffer);
-        try wav_file.appendFile(std.mem.sliceAsBytes(&out_buffer));
+        mixWaves(wave_buffers, &out_buffer);
+        try wav_file.appendFile(std.mem.sliceAsBytes(&out_buffer.buffer));
     }
 
     std.debug.print("Output written to {s}\n", .{arguments.output_file});
 }
 
-fn fillWaveBuffers(wave_buffers: []c.Sample, oscillators: std.ArrayList(Oscillator)) void {
-    var i: usize = 0;
-    for (0..oscillators.items.len) |j| {
-        oscillators.items[j].fillSamples(wave_buffers[i .. i + c.block_size]);
-        i += c.block_size;
+fn fillWaveBuffers(wave_buffers: []MonoBuffer, oscillators: std.ArrayList(Oscillator)) void {
+    for (oscillators.items, 0..) |*osc, j| {
+        osc.fillSamples(&wave_buffers[j]);
     }
 }
 
-fn mixWaves(wave_buffers: []c.Sample, out_buffer: *[c.output_channels][c.block_size]c.Sample) !void {
-    const num_channels = c.output_channels;
-    var i: usize = 0;
-    while (i < wave_buffers.len) : (i += c.block_size) {
-        const src: *[num_channels][c.block_size]c.Sample = @ptrCast(wave_buffers[i .. i + c.block_size]);
-        Mixer.mix(
-            num_channels,
-            out_buffer,
-            src,
-            out_buffer,
-            std.math.maxInt(i16),
-            std.math.maxInt(i16),
-        );
+fn mixWaves(wave_buffers: []const MonoBuffer, out_buffer: *OutputBuffer) void {
+    if (c.output_channels == 1) {
+        for (wave_buffers) |*src| {
+            Mixer.mix(
+                1,
+                out_buffer,
+                src,
+                out_buffer,
+                std.math.maxInt(i16),
+                std.math.maxInt(i16),
+            );
+        }
+    } else if (c.output_channels == 2) {
+        var mono_mix: MonoBuffer = .{};
+        for (wave_buffers) |*src| {
+            Mixer.mix(
+                1,
+                &mono_mix,
+                src,
+                &mono_mix,
+                std.math.maxInt(i16),
+                std.math.maxInt(i16),
+            );
+        }
+        skydsp.Adapter.monoToStereo(&mono_mix, out_buffer);
+    } else {
+        @compileError("Unsupported output_channels count in CLI");
     }
 }

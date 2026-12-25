@@ -1,4 +1,5 @@
 # SkyDSP and SkyDSPCLI
+SkyDSPCLI is an example CLI program for showcasing SkyDSPLib. It allows users to specify the shape and frequency of waveforms to be generated. If the user specifies more than one wave, the program will automatically mix these waves together into a single audio stream. The program will then write the output to a wav file for the user to listen to with a media player of their choice.
 
 ## Building the project
 Requires Zig version 0.17.1
@@ -14,7 +15,7 @@ zig build
 
 ### Specific example
 ``` Bash
-./skydspcli --wave triangle:150 --wave sine:1000 --length 10000 --out output.wav
+./skydspcli --wave triangle:50 --wave sine:500 --length 10 --out output.wav
 ``` 
 
 ## Options syntax

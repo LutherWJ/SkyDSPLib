@@ -11,6 +11,7 @@ pub const ChannelFormat = AudioBufferMod.ChannelFormat;
 pub const AudioBufferConfig = AudioBufferMod.AudioBufferConfig;
 pub const AudioBuffer = AudioBufferMod.AudioBuffer;
 pub const WaveShape = OscillatorMod.WaveShape;
+pub const FilterType = EqualizerMod.FilterType;
 pub const Mixer = MixerMod.Mixer(config);
 pub const Oscillator = OscillatorMod.Oscillator(config);
 pub const Adapter = ConverterMod.Adapter(config);

@@ -11,7 +11,7 @@ pub fn Mixer(comptime c: DspConfig) type {
     const min: Sample = if (Sample == f32) -1.0 else std.math.minInt(Sample);
     const max: Sample = if (Sample == f32) 1.0 else std.math.maxInt(Sample);
     const vec_len = std.simd.suggestVectorLength(Sample) orelse 4;
-    const Vec = @Vector(vec_len, Sample);
+    const V = @Vector(vec_len, Sample);
 
     return struct {
         pub fn BufferType(comptime num_channels: u8) type {
@@ -66,15 +66,15 @@ pub fn Mixer(comptime c: DspConfig) type {
                 },
                 .float => {
                     const vol1_f32 = @as(Sample, @floatFromInt(vol1)) / 256.0;
-                    const vol1_vec: Vec = @splat(vol1_f32);
+                    const vol1_vec: V = @splat(vol1_f32);
                     const vol2_f32 = @as(Sample, @floatFromInt(vol2)) / 256.0;
-                    const vol2_vec: Vec = @splat(vol2_f32);
+                    const vol2_vec: V = @splat(vol2_f32);
 
                     while (i + vec_len <= len) : (i += vec_len) {
-                        const in_vec1: Vec = in1.buffer[i..][0..vec_len].*;
-                        const in_vec2: Vec = in2.buffer[i..][0..vec_len].*;
+                        const in_vec1: V = in1.buffer[i..][0..vec_len].*;
+                        const in_vec2: V = in2.buffer[i..][0..vec_len].*;
                         const sum = (in_vec1 * vol1_vec) + (in_vec2 * vol2_vec);
-                        out.buffer[i..][0..vec_len].* = std.math.clamp(sum, @as(Vec, @splat(min)), @as(Vec, @splat(max)));
+                        out.buffer[i..][0..vec_len].* = std.math.clamp(sum, @as(V, @splat(min)), @as(V, @splat(max)));
                     }
 
                     while (i < len) : (i += 1) {

@@ -22,6 +22,16 @@ pub fn Oscillator(comptime c: DspConfig) type {
     const frac_bits = 32 - table_bits; // 22 fractional bits
     const threshold = 0x8000_0000; // Halfway point in the phase that marks whether its low or high
 
+    // SIMD typedefs
+    const vec_len_32 = std.simd.suggestVectorLength(u32) orelse 4;
+    const VecSample = @Vector(vec_len_32, Sample);
+    const VecU32 = @Vector(vec_len_32, u32);
+
+    // Vectorized versions of above constants
+    const threshold_vec: VecU32 = @splat(threshold);
+    const min_vec: VecSample = @splat(min);
+    const max_vec: VecSample = @splat(max);
+
     // Precompute one sine cycle at compile time for the target Sample type
     const sine_lut: [table_size + 1]Sample = blk: {
         @setEvalBranchQuota(table_size * 10);
@@ -102,6 +112,18 @@ pub fn Oscillator(comptime c: DspConfig) type {
                     }
                 },
                 .square => {
+                    var phase_vec: VecU32 = undefined;
+                    inline for (0..vec_len_32) |lane| {
+                        phase_vec[lane] = self.phase +% (self.phase_inc *% @as(u32, lane));
+                    }
+
+                    while (i + vec_len_32 < block_size) : (i += vec_len_32) {
+                        const results = phase_vec < threshold_vec;
+                        out.buffer[i..][0..vec_len_32].* = @select(Sample, results, min_vec, max_vec);
+                        self.phase +%= self.phase_inc *% vec_len_32;
+                    }
+
+                    // Scalar remainder
                     while (i < block_size) : (i += 1) {
                         out.buffer[i] = if (self.phase < threshold) min else max;
                         self.phase +%= self.phase_inc;
@@ -169,16 +191,4 @@ test "Oscillator fills MonoBuffer" {
     o.fillSamples(&buf);
     try std.testing.expectEqual(@as(u8, 1), buf.num_channels);
     try std.testing.expectEqual(@as(usize, test_cfg.block_size), buf.block_size);
-}
-
-test "Debug Print" {
-    const test_cfg: DspConfig = .{};
-    const Osc = Oscillator(test_cfg);
-    var o: Osc = .{};
-    o.setWaveDefinition(.sine, 1200);
-    var buf: Osc.MonoBuffer = .{};
-    o.fillSamples(&buf);
-    for (0..buf.buffer.len) |i| {
-        std.debug.print("#{d}:\t{d}\n", .{ i, buf.buffer[i] });
-    }
 }

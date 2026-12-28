@@ -16,3 +16,11 @@ pub const Mixer = MixerMod.Mixer(config);
 pub const Oscillator = OscillatorMod.Oscillator(config);
 pub const Adapter = ConverterMod.Adapter(config);
 pub const Equalizer = EqualizerMod.Equalizer(config);
+
+test {
+    _ = AudioBufferMod;
+    _ = MixerMod;
+    _ = OscillatorMod;
+    _ = ConverterMod;
+    _ = EqualizerMod;
+}

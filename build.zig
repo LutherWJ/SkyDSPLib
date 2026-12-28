@@ -46,18 +46,11 @@ pub fn build(b: *std.Build) void {
     const check = b.step("check", "Check if program compiles");
     check.dependOn(&exe_check.step);
 
-    const test_mod = b.createModule(.{
-        .root_source_file = b.path("src/oscillator.zig"),
-        .target = target,
-        .optimize = optimize,
+    const lib_tests = b.addTest(.{
+        .root_module = mod,
     });
-    test_mod.addOptions("build_options", options);
+    const run_lib_tests = b.addRunArtifact(lib_tests);
 
-    const unit_tests = b.addTest(.{
-        .root_module = test_mod,
-    });
-    const run_unit_tests = b.addRunArtifact(unit_tests);
-
-    const test_step = b.step("test", "Run unit tests");
-    test_step.dependOn(&run_unit_tests.step);
+    const test_step = b.step("test", "Run library unit tests");
+    test_step.dependOn(&run_lib_tests.step);
 }

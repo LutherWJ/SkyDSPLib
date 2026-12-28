@@ -26,6 +26,11 @@ pub fn Oscillator(comptime c: DspConfig) type {
     const vec_len_32 = std.simd.suggestVectorLength(u32) orelse 4;
     const VecSample = @Vector(vec_len_32, Sample);
     const VecU32 = @Vector(vec_len_32, u32);
+    const VecF32 = @Vector(vec_len_32, f32);
+    const VecF64 = @Vector(vec_len_32, f64);
+    const VecI64 = @Vector(vec_len_32, i64);
+    const VecShiftU32 = @Vector(vec_len_32, std.math.Log2Int(u32));
+    const VecShiftI64 = @Vector(vec_len_32, std.math.Log2Int(i64));
 
     // Vectorized versions of above constants
     const threshold_vec: VecU32 = @splat(threshold);
@@ -73,14 +78,92 @@ pub fn Oscillator(comptime c: DspConfig) type {
             self.phase_inc = @intCast(numerator / sample_rate);
         }
 
+        /// Builds the initial SIMD phase vector from `phase` and `phase_inc`.
+        fn initPhaseVec(phase: u32, phase_inc: u32) VecU32 {
+            var phase_vec: VecU32 = undefined;
+            inline for (0..vec_len_32) |lane| {
+                phase_vec[lane] = phase +% (phase_inc *% @as(u32, lane));
+            }
+            return phase_vec;
+        }
+
+        /// Computes a clamped linear ramp across `phase_vec` for triangle/sawtooth waves.
+        fn computeRampVec(phase_vec: VecU32) VecSample {
+            return switch (@typeInfo(Sample)) {
+                .float => blk: {
+                    const min64: VecF64 = @splat(@as(f64, @floatCast(min)));
+                    const max64: VecF64 = @splat(@as(f64, @floatCast(max)));
+                    const threshold64: VecF64 = @splat(@as(f64, @floatFromInt(threshold)));
+                    const phase64: VecF64 = @floatFromInt(phase_vec);
+                    const result64: VecF64 = min64 + ((phase64 * (max64 - min64)) / threshold64);
+                    break :blk @floatCast(@min(@max(result64, min64), max64));
+                },
+                .int => blk: {
+                    const min64: VecI64 = @splat(@as(i64, @intCast(min)));
+                    const max64: VecI64 = @splat(@as(i64, @intCast(max)));
+                    const threshold64: VecI64 = @splat(@as(i64, threshold));
+                    const phase64: VecI64 = @intCast(phase_vec);
+                    const result64: VecI64 = min64 + @divTrunc(phase64 * (max64 - min64), threshold64);
+                    break :blk @intCast(@min(@max(result64, min64), max64));
+                },
+                else => unreachable,
+            };
+        }
+
+        /// Computes a clamped scalar linear ramp for remainder samples.
+        fn computeRampScalar(phase: u32) Sample {
+            return switch (@typeInfo(Sample)) {
+                .float => blk: {
+                    const phase64: f64 = @floatFromInt(phase);
+                    const min64: f64 = @floatCast(min);
+                    const max64: f64 = @floatCast(max);
+                    const result64: f64 = min64 + ((phase64 * (max64 - min64)) / threshold);
+                    break :blk @floatCast(std.math.clamp(result64, min, max));
+                },
+                .int => blk: {
+                    const phase64: i64 = @intCast(phase);
+                    const min64: i64 = @intCast(min);
+                    const max64: i64 = @intCast(max);
+                    const result64: i64 = min64 + @divTrunc((phase64 * (max64 - min64)), threshold);
+                    break :blk @intCast(std.math.clamp(result64, min, max));
+                },
+                else => unreachable,
+            };
+        }
+
         pub fn fillSamples(self: *@This(), out: *MonoBuffer) void {
             var i: usize = 0;
+            var phase_vec = initPhaseVec(self.phase, self.phase_inc);
+            const phase_step_vec: VecU32 = @splat(self.phase_inc *% @as(u32, vec_len_32));
+            const phase_step_scalar: u32 = self.phase_inc *% @as(u32, vec_len_32);
+
             switch (self.wave_shape) {
                 .sine => {
+                    const frac_mask: u32 = (@as(u32, 1) << frac_bits) - 1;
+                    const frac_mask_vec: VecU32 = @splat(frac_mask);
+                    const frac_bits_u32_vec: VecShiftU32 = @splat(frac_bits);
+
                     switch (@typeInfo(Sample)) {
                         .float => {
-                            const frac_mask: u32 = (@as(u32, 1) << frac_bits) - 1;
                             const inv_frac_scale: f32 = 1.0 / @as(f32, @floatFromInt(@as(u32, 1) << frac_bits));
+                            const inv_frac_scale_vec: VecF32 = @splat(inv_frac_scale);
+
+                            while (i + vec_len_32 <= block_size) : (i += vec_len_32) {
+                                const idx_vec = phase_vec >> frac_bits_u32_vec;
+                                const frac_vec = @as(VecF32, @floatFromInt(phase_vec & frac_mask_vec)) * inv_frac_scale_vec;
+
+                                var a: VecF32 = undefined;
+                                var b: VecF32 = undefined;
+                                inline for (0..vec_len_32) |lane| {
+                                    const idx = idx_vec[lane];
+                                    a[lane] = sine_lut[idx];
+                                    b[lane] = sine_lut[idx + 1];
+                                }
+
+                                out.buffer[i..][0..vec_len_32].* = a + frac_vec * (b - a);
+                                phase_vec +%= phase_step_vec;
+                                self.phase +%= phase_step_scalar;
+                            }
 
                             while (i < block_size) : (i += 1) {
                                 const idx = self.phase >> frac_bits;
@@ -92,8 +175,27 @@ pub fn Oscillator(comptime c: DspConfig) type {
                             }
                         },
                         .int => {
-                            const frac_mask: u32 = (@as(u32, 1) << frac_bits) - 1;
                             const half_step: i64 = @as(i64, 1) << (frac_bits - 1);
+                            const half_step_vec: VecI64 = @splat(half_step);
+                            const frac_bits_i64_vec: VecShiftI64 = @splat(frac_bits);
+
+                            while (i + vec_len_32 <= block_size) : (i += vec_len_32) {
+                                const idx_vec = phase_vec >> frac_bits_u32_vec;
+                                const frac_int_vec: VecI64 = @intCast(phase_vec & frac_mask_vec);
+
+                                var a: VecI64 = undefined;
+                                var b: VecI64 = undefined;
+                                inline for (0..vec_len_32) |lane| {
+                                    const idx = idx_vec[lane];
+                                    a[lane] = sine_lut[idx];
+                                    b[lane] = sine_lut[idx + 1];
+                                }
+
+                                const interp = ((b - a) * frac_int_vec + half_step_vec) >> frac_bits_i64_vec;
+                                out.buffer[i..][0..vec_len_32].* = @as(VecSample, @intCast(a + interp));
+                                phase_vec +%= phase_step_vec;
+                                self.phase +%= phase_step_scalar;
+                            }
 
                             while (i < block_size) : (i += 1) {
                                 const idx = self.phase >> frac_bits;
@@ -112,68 +214,40 @@ pub fn Oscillator(comptime c: DspConfig) type {
                     }
                 },
                 .square => {
-                    var phase_vec: VecU32 = undefined;
-                    inline for (0..vec_len_32) |lane| {
-                        phase_vec[lane] = self.phase +% (self.phase_inc *% @as(u32, lane));
-                    }
-
-                    while (i + vec_len_32 < block_size) : (i += vec_len_32) {
+                    while (i + vec_len_32 <= block_size) : (i += vec_len_32) {
                         const results = phase_vec < threshold_vec;
                         out.buffer[i..][0..vec_len_32].* = @select(Sample, results, min_vec, max_vec);
-                        self.phase +%= self.phase_inc *% vec_len_32;
+                        phase_vec +%= phase_step_vec;
+                        self.phase +%= phase_step_scalar;
                     }
 
-                    // Scalar remainder
                     while (i < block_size) : (i += 1) {
                         out.buffer[i] = if (self.phase < threshold) min else max;
                         self.phase +%= self.phase_inc;
                     }
                 },
                 .triangle => {
+                    while (i + vec_len_32 <= block_size) : (i += vec_len_32) {
+                        out.buffer[i..][0..vec_len_32].* = computeRampVec(phase_vec);
+                        phase_vec +%= phase_step_vec;
+                        self.phase +%= phase_step_scalar;
+                    }
+
                     while (i < block_size) : (i += 1) {
-                        switch (@typeInfo(Sample)) {
-                            .float => {
-                                const phase64: f64 = @floatFromInt(self.phase);
-                                const min64: f64 = @floatCast(min);
-                                const max64: f64 = @floatCast(max);
-                                const result64: f64 = min64 + ((phase64 * (max64 - min64)) / threshold);
-                                const clamped: Sample = @floatCast(std.math.clamp(result64, min, max));
-                                out.buffer[i] = clamped;
-                            },
-                            .int => {
-                                const phase64: i64 = @intCast(self.phase);
-                                const min64: i64 = @intCast(min);
-                                const max64: i64 = @intCast(max);
-                                const result64: i64 = min64 + @divTrunc((phase64 * (max64 - min64)), threshold);
-                                const clamped: Sample = @intCast(std.math.clamp(result64, min, max));
-                                out.buffer[i] = clamped;
-                            },
-                            else => unreachable,
-                        }
+                        out.buffer[i] = computeRampScalar(self.phase);
                         self.phase +%= self.phase_inc;
                     }
                 },
                 .sawtooth => {
+                    while (i + vec_len_32 <= block_size) : (i += vec_len_32) {
+                        const ramp_vec = computeRampVec(phase_vec);
+                        out.buffer[i..][0..vec_len_32].* = @select(Sample, phase_vec > threshold_vec, min_vec, ramp_vec);
+                        phase_vec +%= phase_step_vec;
+                        self.phase +%= phase_step_scalar;
+                    }
+
                     while (i < block_size) : (i += 1) {
-                        out.buffer[i] = if (i > threshold) min else switch (@typeInfo(Sample)) {
-                            .float => blk: {
-                                const phase64: f64 = @floatFromInt(self.phase);
-                                const min64: f64 = @floatCast(min);
-                                const max64: f64 = @floatCast(max);
-                                const result64: f64 = min64 + ((phase64 * (max64 - min64)) / threshold);
-                                const clamped: Sample = @floatCast(std.math.clamp(result64, min, max));
-                                break :blk clamped;
-                            },
-                            .int => blk: {
-                                const phase64: i64 = @intCast(self.phase);
-                                const min64: i64 = @intCast(min);
-                                const max64: i64 = @intCast(max);
-                                const result64: i64 = min64 + @divTrunc((phase64 * (max64 - min64)), threshold);
-                                const clamped: Sample = @intCast(std.math.clamp(result64, min, max));
-                                break :blk clamped;
-                            },
-                            else => unreachable,
-                        };
+                        out.buffer[i] = if (self.phase > threshold) min else computeRampScalar(self.phase);
                         self.phase +%= self.phase_inc;
                     }
                 },
@@ -182,13 +256,15 @@ pub fn Oscillator(comptime c: DspConfig) type {
     };
 }
 
-test "Oscillator fills MonoBuffer" {
+test "Oscillator fills MonoBuffer across wave shapes" {
     const test_cfg: DspConfig = .{};
     const Osc = Oscillator(test_cfg);
-    var o: Osc = .{};
-    o.setWaveDefinition(.triangle, 1200);
-    var buf: Osc.MonoBuffer = .{};
-    o.fillSamples(&buf);
-    try std.testing.expectEqual(@as(u8, 1), buf.num_channels);
-    try std.testing.expectEqual(@as(usize, test_cfg.block_size), buf.block_size);
+    inline for (.{ WaveShape.sine, WaveShape.square, WaveShape.triangle, WaveShape.sawtooth }) |shape| {
+        var o: Osc = .{};
+        o.setWaveDefinition(shape, 1200);
+        var buf: Osc.MonoBuffer = .{};
+        o.fillSamples(&buf);
+        try std.testing.expectEqual(@as(u8, 1), buf.num_channels);
+        try std.testing.expectEqual(@as(usize, test_cfg.block_size), buf.block_size);
+    }
 }

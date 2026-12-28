@@ -67,10 +67,38 @@ pub fn Oscillator(comptime c: DspConfig) type {
             var i: usize = 0;
             switch (self.wave_shape) {
                 .sine => {
-                    while (i < block_size) : (i += 1) {
-                        const idx = self.phase >> frac_bits;
-                        out.buffer[i] = sine_lut[idx];
-                        self.phase +%= self.phase_inc;
+                    switch (@typeInfo(Sample)) {
+                        .float => {
+                            const frac_mask: u32 = (@as(u32, 1) << frac_bits) - 1;
+                            const inv_frac_scale: f32 = 1.0 / @as(f32, @floatFromInt(@as(u32, 1) << frac_bits));
+
+                            while (i < block_size) : (i += 1) {
+                                const idx = self.phase >> frac_bits;
+                                const frac = @as(f32, @floatFromInt(self.phase & frac_mask)) * inv_frac_scale;
+                                const a = sine_lut[idx];
+                                const b = sine_lut[idx + 1];
+                                out.buffer[i] = a + frac * (b - a);
+                                self.phase +%= self.phase_inc;
+                            }
+                        },
+                        .int => {
+                            const frac_mask: u32 = (@as(u32, 1) << frac_bits) - 1;
+                            const half_step: i64 = @as(i64, 1) << (frac_bits - 1);
+
+                            while (i < block_size) : (i += 1) {
+                                const idx = self.phase >> frac_bits;
+                                const frac_int: i64 = @intCast(self.phase & frac_mask);
+
+                                const a: i64 = sine_lut[idx];
+                                const b: i64 = sine_lut[idx + 1];
+
+                                const interp = ((b - a) * frac_int + half_step) >> frac_bits;
+                                out.buffer[i] = @intCast(a + interp);
+
+                                self.phase +%= self.phase_inc;
+                            }
+                        },
+                        else => unreachable,
                     }
                 },
                 .square => {
@@ -133,18 +161,24 @@ pub fn Oscillator(comptime c: DspConfig) type {
 }
 
 test "Oscillator fills MonoBuffer" {
-    const test_cfg: DspConfig = .{
-        .Sample = f32,
-        .sample_rate = 48_000,
-        .block_size = 64,
-        .output_channels = 1,
-        .channel_format = .interleaved,
-    };
+    const test_cfg: DspConfig = .{};
     const Osc = Oscillator(test_cfg);
     var o: Osc = .{};
     o.setWaveDefinition(.triangle, 1200);
     var buf: Osc.MonoBuffer = .{};
     o.fillSamples(&buf);
     try std.testing.expectEqual(@as(u8, 1), buf.num_channels);
-    try std.testing.expectEqual(@as(usize, 64), buf.block_size);
+    try std.testing.expectEqual(@as(usize, test_cfg.block_size), buf.block_size);
+}
+
+test "Debug Print" {
+    const test_cfg: DspConfig = .{};
+    const Osc = Oscillator(test_cfg);
+    var o: Osc = .{};
+    o.setWaveDefinition(.sine, 1200);
+    var buf: Osc.MonoBuffer = .{};
+    o.fillSamples(&buf);
+    for (0..buf.buffer.len) |i| {
+        std.debug.print("#{d}:\t{d}\n", .{ i, buf.buffer[i] });
+    }
 }

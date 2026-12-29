@@ -117,7 +117,7 @@ pub fn Adapter(comptime c: DspConfig) type {
                                 out.buffer[i] = @intFromFloat(@round(sample * max_as_f64));
                             }
                         },
-                        .float => { // Convert from float to float
+                        .float => { // useless
                             for (0..in.buffer.len) |i| {
                                 out.buffer[i] = @floatCast(in.buffer[i]);
                             }

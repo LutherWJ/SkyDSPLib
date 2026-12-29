@@ -4,8 +4,7 @@ const MixerMod = @import("mixer.zig");
 const OscillatorMod = @import("oscillator.zig");
 const ConverterMod = @import("converter.zig");
 const EqualizerMod = @import("equalizer.zig");
-const DspConfig = @import("config.zig").DspConfig;
-
+pub const DspConfig = @import("config.zig").DspConfig;
 pub const config: DspConfig = .{};
 pub const ChannelFormat = AudioBufferMod.ChannelFormat;
 pub const AudioBufferConfig = AudioBufferMod.AudioBufferConfig;

@@ -2,23 +2,15 @@
 
 SkyDSPLib is a zero-allocation, freestanding-compatible Zig DSP library (Zig 0.17.1).
 
-## Using as a Library (Git Submodule)
+## Using as a Library (`zig fetch`)
 
-1. Add `SkyDSPLib` as a submodule in your embedded project:
+1. Fetch and save `SkyDSPLib` into your project's `build.zig.zon`:
    ```bash
-   git submodule add <repo-url> deps/SkyDSPLib
+   zig fetch --save git+https://github.com/LutherWJ/SkyDSPLib.git
    ```
+   *(You can also pin a specific branch, tag, or commit with `#<ref>`, e.g. `git+https://github.com/LutherWJ/SkyDSPLib.git#master`.)*
 
-2. Declare the local path dependency in your project's `build.zig.zon`:
-   ```zig
-   .dependencies = .{
-       .skydsp = .{
-           .path = "deps/SkyDSPLib",
-       },
-   },
-   ```
-
-3. Configure and import `skydsp` in your project's `build.zig`:
+2. Configure and import `skydsp` in your project's `build.zig`:
    ```zig
    const skydsp_dep = b.dependency("skydsp", .{
        .target = target,
@@ -33,7 +25,7 @@ SkyDSPLib is a zero-allocation, freestanding-compatible Zig DSP library (Zig 0.1
    app_mod.addImport("skydsp", skydsp_dep.module("skydsp"));
    ```
 
-4. Use `skydsp.config` as the read-only single source of truth in your Zig code:
+3. Use `skydsp.config` as the read-only single source of truth in your Zig code:
    ```zig
    const skydsp = @import("skydsp");
 
